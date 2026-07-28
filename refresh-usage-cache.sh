@@ -18,6 +18,12 @@
 
 CACHE="$HOME/.claude/usage-cache.json"
 
+# --force skips the 10-minute freshness check. The app's "refresh now" button passes it,
+# because otherwise a manual refresh would silently no-op most of the time. The lock below
+# still applies, so a manual refresh during a hook run is skipped rather than racing it.
+FORCE=0
+[ "$1" = "--force" ] && FORCE=1
+
 # Prevent concurrent Stop hooks (multiple Claude Code sessions ending at once) from racing
 # on the same cache file — mkdir is atomic; if another run already holds the lock, skip.
 LOCK="$HOME/.claude/.refresh-usage.lock.d"
@@ -32,18 +38,19 @@ CREDS=$(security find-generic-password -s "Claude Code-credentials" -w 2>/dev/nu
 # One pass for cache freshness, token extraction and expiry check. Prints the access token,
 # or nothing at all if this run should be skipped. Credentials come in on stdin so they
 # never appear in argv or the environment.
-TOKEN=$(printf '%s' "$CREDS" | CACHE="$CACHE" python3 -c '
+TOKEN=$(printf '%s' "$CREDS" | CACHE="$CACHE" FORCE="$FORCE" python3 -c '
 import json, os, sys, time
 
 now_ms = int(time.time() * 1000)
 
-# Skip if the cache is still fresh (< 600 s old)
-try:
-    with open(os.environ["CACHE"]) as f:
-        if now_ms - json.load(f).get("fetchedAt", 0) < 600_000:
-            sys.exit(0)
-except (OSError, ValueError):
-    pass  # missing or corrupt cache — treat as stale and refresh
+# Skip if the cache is still fresh (< 600 s old), unless --force was passed
+if os.environ.get("FORCE") != "1":
+    try:
+        with open(os.environ["CACHE"]) as f:
+            if now_ms - json.load(f).get("fetchedAt", 0) < 600_000:
+                sys.exit(0)
+    except (OSError, ValueError):
+        pass  # missing or corrupt cache — treat as stale and refresh
 
 try:
     oauth = json.load(sys.stdin)["claudeAiOauth"]
