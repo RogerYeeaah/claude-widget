@@ -12,13 +12,15 @@ final class UsageState {
     private init() {}
 
     private(set) var ready = false
-    private(set) var five: Double?
-    private(set) var seven: Double?
+    private(set) var five: UsageWindow?
+    private(set) var seven: UsageWindow?
+    private(set) var history: [HistoryPoint] = []
 
-    fileprivate func apply(five: Double?, seven: Double?) {
+    fileprivate func apply(five: UsageWindow?, seven: UsageWindow?, history: [HistoryPoint]) {
         ready = true
         self.five = five
         self.seven = seven
+        self.history = history
     }
 }
 
@@ -156,11 +158,17 @@ final class UsageServer {
             return out
         }
 
+        // Same shape the widget parses back out of usage.json, for the in-process UI.
+        func window(_ d: [String: Any]?) -> UsageWindow? {
+            guard let d, let used = d["used"] as? Double else { return nil }
+            let reset = (d["resetAt"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
+            return UsageWindow(percent: used, resetAt: reset)
+        }
+
         let five  = normalize(rateLimits.fiveHour)
         let seven = normalize(rateLimits.sevenDay)
         let currentFive  = five?["used"]  as? Double
         let currentSeven = seven?["used"] as? Double
-        Task { @MainActor in UsageState.shared.apply(five: currentFive, seven: currentSeven) }
 
         let claude: [String: Any] = [
             "fetchedAt": cache.fetchedAt ?? NSNull(),
@@ -176,6 +184,14 @@ final class UsageServer {
         // Flush history alongside usage.json so the widget's chart stays in sync with the
         // live number (cache updates are ~10 min apart, so writing every time is cheap).
         saveHistory()
+
+        // Push after appendHistory so the window's chart and its numbers come from the same
+        // rebuild. The main window renders the same chart as the Large widget.
+        let windows = (window(five), window(seven))
+        let points = history.compactMap { HistoryPoint(dict: $0) }
+        Task { @MainActor in
+            UsageState.shared.apply(five: windows.0, seven: windows.1, history: points)
+        }
     }
 
     // Write the current usage into the shared container (atomic) for the widget to read.

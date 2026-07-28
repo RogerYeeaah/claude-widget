@@ -158,21 +158,58 @@ private func gitRun(_ repo: String, _ args: [String]) {
     p.waitUntilExit()
 }
 
+// MARK: - Refresher
+
+// Usage only moved when Claude Code's Stop hook fired, so right after boot — or any time you
+// simply wanted to know where you stood — there was no way to get a current number without
+// starting a conversation. This runs the same hook script on demand.
+@Observable
+final class Refresher {
+    private(set) var isRunning = false
+
+    private static let scriptPath = NSHomeDirectory() + "/.claude/refresh-usage-cache.sh"
+
+    // Installed by deploy.sh; absent if the app was launched without ever deploying.
+    var isAvailable: Bool { FileManager.default.isExecutableFile(atPath: Self.scriptPath) }
+
+    func refresh() {
+        guard isAvailable, !isRunning else { return }
+        isRunning = true
+        let script = Self.scriptPath
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/bash")
+            // --force: the script throttles itself to one refresh per 10 min, which would make
+            // a manual "refresh now" appear to do nothing at all.
+            p.arguments = [script, "--force"]
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError  = FileHandle.nullDevice
+            if (try? p.run()) != nil { p.waitUntilExit() }
+            // No success/failure state to report: the cache file watcher pushes the new numbers
+            // on its own, and the header timestamp resetting to "0 秒前" is the confirmation.
+            await MainActor.run { [weak self] in self?.isRunning = false }
+        }
+    }
+}
+
 // MARK: - App
 
 @main
 struct ClaudeUsageApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @State private var updater = Updater()
+    @State private var refresher = Refresher()
 
     init() {
         UsageServer.shared.start()
     }
 
     var body: some Scene {
-        // #8: Named window group — enables openWindow(id: "main") from MenuBarExtra
-        WindowGroup(id: "main") {
-            ContentView(updater: updater)
+        // #8: Named scene — enables openWindow(id: "main") from MenuBarExtra.
+        // Window, not WindowGroup: a group creates an additional window every time the URL is
+        // delivered, so tapping the widget twice left two stacked copies on screen.
+        Window("Claude 用量", id: "main") {
+            ContentView(updater: updater, refresher: refresher)
                 .onOpenURL { _ in
                     // #U3: widget tap (claudewidget://open) — surface the main window.
                     // SwiftUI opens a window for this group to deliver the URL if none exists.
@@ -183,11 +220,27 @@ struct ClaudeUsageApp: App {
         .windowResizability(.contentSize)
 
         MenuBarExtra {
-            MenuContent(updater: updater)
+            MenuContent(updater: updater, refresher: refresher)
         } label: {
-            Image(systemName: updater.hasUpdate ? "arrow.up.circle" : "gauge.medium")
+            MenuBarLabel(updater: updater)
         }
         .menuBarExtraStyle(.menu)
+    }
+}
+
+// The whole point of the app is knowing where your quota stands, so put the number where it
+// is always visible rather than only on the desktop (where windows cover it) or behind a click.
+private struct MenuBarLabel: View {
+    let updater: Updater
+    private var usage: UsageState { UsageState.shared }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: updater.hasUpdate ? "arrow.up.circle" : "gauge.medium")
+            if let five = usage.five {
+                Text("\(Int(five.percent.rounded()))%")
+            }
+        }
     }
 }
 
@@ -195,8 +248,10 @@ struct ClaudeUsageApp: App {
 
 struct MenuContent: View {
     let updater: Updater
+    let refresher: Refresher
     // #8: Use openWindow instead of NSApp.windows.first (which may grab wrong window)
     @Environment(\.openWindow) private var openWindow
+    private var usage: UsageState { UsageState.shared }
 
     private var isChecking: Bool {
         if case .checking = updater.state { return true }
@@ -204,6 +259,17 @@ struct MenuContent: View {
     }
 
     var body: some View {
+        if let five = usage.five {
+            Text("5 小時 \(Int(five.percent.rounded()))%"
+                 + (usage.seven.map { "　每週 \(Int($0.percent.rounded()))%" } ?? ""))
+                .foregroundStyle(.secondary)
+        }
+
+        Button(refresher.isRunning ? "更新中…" : "立即更新用量") { refresher.refresh() }
+            .disabled(refresher.isRunning || !refresher.isAvailable)
+
+        Divider()
+
         if case .upToDate = updater.state {
             Text("已是最新版本").foregroundStyle(.secondary)
         }
@@ -233,56 +299,134 @@ struct MenuContent: View {
 
 struct ContentView: View {
     let updater: Updater
+    let refresher: Refresher
     @State private var isLoginItem = SMAppService.mainApp.status == .enabled
     @State private var showMouseLab = false
+    @State private var showHelp = false
+    @State private var loginItemError: String?
 
     // #6: UsageServer pushes into this on every cache rebuild — no polling, and no
     // queue.sync from the main thread.
     private var usage: UsageState { UsageState.shared }
 
-    private func barColor(_ pct: Double) -> Color { Theme.usageColor(pct, fallback: .secondary) }
+    private var windowStart: Date { Date().addingTimeInterval(-8 * 3600) }
+    private var chartPoints: [HistoryPoint] {
+        usage.history.filter { $0.date >= windowStart }
+    }
 
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "chart.bar.fill")
-                .font(.system(size: 40))
-                .foregroundStyle(Theme.claude)
-            Text("Claude 用量 Widget")
-                .font(.headline)
-            HStack(spacing: 6) {
-                Circle().fill(usage.ready ? Color.green : Color.orange).frame(width: 8, height: 8)
-                Text(usage.ready ? "用量資料已同步" : "等待 Claude Code 用量資料…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if usage.five != nil || usage.seven != nil {
-                HStack(spacing: 16) {
-                    if let f = usage.five {
-                        Label("\(Int(f.rounded()))%", systemImage: "clock")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(barColor(f))
-                    }
-                    if let s = usage.seven {
-                        Label("\(Int(s.rounded()))%", systemImage: "calendar")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(barColor(s))
-                    }
-                }
-                .padding(.vertical, 2)
-            }
-            if case .available(let n) = updater.state {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.up.circle.fill").foregroundStyle(.orange)
-                    Text("有 \(n) 個更新可用")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button("更新") { updater.installUpdate() }.font(.caption)
-                }
-            }
-            Text("右鍵點擊桌面 → 編輯小工具 → 加入 Claude Usage")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+        VStack(alignment: .leading, spacing: 14) {
+            header
+            readouts
+            chart
+            if case .available(let n) = updater.state { updateBanner(n) }
             Divider()
+            footer
+            if MouseLabView.isAvailable {
+                Divider()
+                Button(action: { showMouseLab = true }) {
+                    Label("開啟鍵鼠錄製面板", systemImage: "hand.tap")
+                        .font(.caption)
+                }
+                .sheet(isPresented: $showMouseLab) { MouseLabView() }
+            }
+        }
+        .padding(24)
+        .frame(width: 400)
+        .onAppear {
+            updater.check()  // #21b: Check for updates whenever window opens
+            MouseLabView.initializeOnStartup()
+        }
+        .onDisappear {
+            NSApp.setActivationPolicy(.accessory)
+        }
+        // The toggle used to just silently flip back on failure, which reads as a broken app.
+        // SMAppService.register() commonly needs approval in System Settings.
+        .alert("無法設定開機自動啟動", isPresented: Binding(
+            get: { loginItemError != nil },
+            set: { if !$0 { loginItemError = nil } }
+        )) {
+            Button("開啟登入項目設定") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(loginItemError ?? "")
+        }
+    }
+
+    // MARK: Sections
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "chart.bar.fill")
+                .font(.system(size: 20))
+                .foregroundStyle(Theme.claude)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Claude 用量").font(.headline)
+                HStack(spacing: 5) {
+                    Circle().fill(usage.ready ? Color.green : Color.orange).frame(width: 7, height: 7)
+                    Text(usage.ready ? "已同步" : "等待 Claude Code 用量資料…")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            Button(action: { refresher.refresh() }) {
+                if refresher.isRunning {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                }
+            }
+            .disabled(refresher.isRunning || !refresher.isAvailable)
+            .help(refresher.isAvailable ? "立即更新用量" : "找不到 ~/.claude/refresh-usage-cache.sh，請重新執行 deploy.sh")
+        }
+    }
+
+    private var readouts: some View {
+        HStack(alignment: .top, spacing: 20) {
+            UsageColumn(label: "5 小時", window: usage.five)
+            Divider()
+            UsageColumn(label: "每週", window: usage.seven, tintColor: Theme.weekly)
+        }
+    }
+
+    // Same chart the Large widget draws. The window was the one place you would open on
+    // purpose, yet it was the one place with no history at all.
+    @ViewBuilder private var chart: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ChartLegend()
+            if chartPoints.count >= 3 {
+                FullChart(points: chartPoints,
+                          fiveResets: ResetMarkers.fiveResets(before: usage.five?.resetAt,
+                                                              since: windowStart),
+                          lastSevenReset: ResetMarkers.lastSevenReset(before: usage.seven?.resetAt,
+                                                                      since: windowStart))
+                    .frame(height: 130)
+            } else {
+                HStack {
+                    Spacer()
+                    Text("收集紀錄中…").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .frame(height: 130)
+            }
+        }
+    }
+
+    private func updateBanner(_ n: Int) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.up.circle.fill").foregroundStyle(.orange)
+            Text("有 \(n) 個更新可用").font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Button("更新") { updater.installUpdate() }.font(.caption)
+        }
+    }
+
+    private var footer: some View {
+        HStack {
             Toggle("開機自動啟動", isOn: $isLoginItem)
                 .font(.caption)
                 .onChange(of: isLoginItem) { _, newValue in
@@ -291,27 +435,23 @@ struct ContentView: View {
                         else        { try SMAppService.mainApp.unregister() }
                     } catch {
                         isLoginItem = !newValue
+                        loginItemError = error.localizedDescription
                     }
                 }
-            if MouseLabView.isAvailable {
-                Divider()
-                Button(action: { showMouseLab = true }) {
-                    Label("開啟鍵鼠錄製面板", systemImage: "hand.tap")
-                        .font(.caption)
-                }
-                .sheet(isPresented: $showMouseLab) {
-                    MouseLabView()
-                }
+            Spacer()
+            // Was a permanent line of setup instructions, which stops being useful the moment
+            // you have added the widget once.
+            Button(action: { showHelp = true }) {
+                Image(systemName: "questionmark.circle")
             }
-        }
-        .padding(32)
-        .frame(width: 320)
-        .onAppear {
-            updater.check()  // #21b: Check for updates whenever window opens
-            MouseLabView.initializeOnStartup()
-        }
-        .onDisappear {
-            NSApp.setActivationPolicy(.accessory)
+            .buttonStyle(.borderless)
+            .help("如何加入桌面小工具")
+            .popover(isPresented: $showHelp, arrowEdge: .bottom) {
+                Text("右鍵點擊桌面 → 編輯小工具 → 加入 Claude 用量")
+                    .font(.caption)
+                    .padding(12)
+                    .frame(width: 220)
+            }
         }
     }
 }

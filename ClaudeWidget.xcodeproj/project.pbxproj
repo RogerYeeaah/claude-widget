@@ -7,18 +7,22 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		030DEFCE62DA955DDBC441D1 /* UsageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73DDADE12AE20ABE24B92A38 /* UsageViews.swift */; };
 		032BD46C6E8F3DA4EB403892 /* SharedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0616864E265EE90FF07FD73D /* SharedStore.swift */; };
 		19D939493FF6B366161CAC7E /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C9C94E2816E0E27C5DF044 /* Theme.swift */; };
 		3960D24E7E041FAB7EABE421 /* ClaudeWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD5959A3981C8E5F37BF1F1B /* ClaudeWidget.swift */; };
+		423659628EBAA5D55B525494 /* UsageModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFC5829A046E63D839911261 /* UsageModels.swift */; };
 		609F76A0AD06355A1DE31783 /* UsageServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4A06E2C90CDA15110115D44 /* UsageServer.swift */; };
 		63712E76510F5340D5EB2FFE /* MouseLabConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 508190A63302EA1652B289D7 /* MouseLabConfig.swift */; };
 		70323F54ABB620C1644101DE /* widgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78B3D6070587F190A48E0D70 /* widgetBundle.swift */; };
 		810FB2A156956DB18D04CE55 /* MouseLab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D42F9489E8B1A01DC2F09A0 /* MouseLab.swift */; };
 		86FA28C0126E716FE1CB66E7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3D432BCAC8B16CB719D549DC /* Assets.xcassets */; };
 		96C3CEBBE2E0247CE76830F9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 653282C7375FCE6EAB3AE4FC /* Assets.xcassets */; };
+		A6F027723E64E92B70F0EB82 /* UsageModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFC5829A046E63D839911261 /* UsageModels.swift */; };
 		C61D25C71F3C711BA77B9540 /* AppMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B97D095134B04B511723FF2 /* AppMain.swift */; };
 		C6C1698C4B6DAEBCA8604FE6 /* SharedStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0616864E265EE90FF07FD73D /* SharedStore.swift */; };
 		D28B4BB6E03C788AC318C744 /* ClaudeWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 23C35875A4E59F36E0073E3C /* ClaudeWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		E22C16A226B09EF4B0DDDF9A /* UsageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73DDADE12AE20ABE24B92A38 /* UsageViews.swift */; };
 		F04D2B6A2E5FCD33B564EC04 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8C9C94E2816E0E27C5DF044 /* Theme.swift */; };
 /* End PBXBuildFile section */
 
@@ -56,6 +60,7 @@
 		653282C7375FCE6EAB3AE4FC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		6B6EEF3917A5366019A2E56D /* Widget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widget.entitlements; sourceTree = "<group>"; };
 		6D42F9489E8B1A01DC2F09A0 /* MouseLab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MouseLab.swift; sourceTree = "<group>"; };
+		73DDADE12AE20ABE24B92A38 /* UsageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageViews.swift; sourceTree = "<group>"; };
 		78B3D6070587F190A48E0D70 /* widgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = widgetBundle.swift; sourceTree = "<group>"; };
 		9B97D095134B04B511723FF2 /* AppMain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppMain.swift; sourceTree = "<group>"; };
 		A8C9C94E2816E0E27C5DF044 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
@@ -63,6 +68,7 @@
 		CD5959A3981C8E5F37BF1F1B /* ClaudeWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeWidget.swift; sourceTree = "<group>"; };
 		E4A06E2C90CDA15110115D44 /* UsageServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageServer.swift; sourceTree = "<group>"; };
 		E8C73E8C90D1FB0E4CDEBEA0 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
+		EFC5829A046E63D839911261 /* UsageModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageModels.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -104,6 +110,8 @@
 			children = (
 				0616864E265EE90FF07FD73D /* SharedStore.swift */,
 				A8C9C94E2816E0E27C5DF044 /* Theme.swift */,
+				EFC5829A046E63D839911261 /* UsageModels.swift */,
+				73DDADE12AE20ABE24B92A38 /* UsageViews.swift */,
 			);
 			path = Shared;
 			sourceTree = "<group>";
@@ -227,6 +235,8 @@
 				3960D24E7E041FAB7EABE421 /* ClaudeWidget.swift in Sources */,
 				C6C1698C4B6DAEBCA8604FE6 /* SharedStore.swift in Sources */,
 				F04D2B6A2E5FCD33B564EC04 /* Theme.swift in Sources */,
+				423659628EBAA5D55B525494 /* UsageModels.swift in Sources */,
+				E22C16A226B09EF4B0DDDF9A /* UsageViews.swift in Sources */,
 				70323F54ABB620C1644101DE /* widgetBundle.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -240,7 +250,9 @@
 				63712E76510F5340D5EB2FFE /* MouseLabConfig.swift in Sources */,
 				032BD46C6E8F3DA4EB403892 /* SharedStore.swift in Sources */,
 				19D939493FF6B366161CAC7E /* Theme.swift in Sources */,
+				A6F027723E64E92B70F0EB82 /* UsageModels.swift in Sources */,
 				609F76A0AD06355A1DE31783 /* UsageServer.swift in Sources */,
+				030DEFCE62DA955DDBC441D1 /* UsageViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
