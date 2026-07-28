@@ -2,6 +2,26 @@ import Foundation
 import WidgetKit
 import UserNotifications
 
+// Main-actor mirror of the latest usage numbers, pushed from UsageServer's queue whenever
+// the cache is rebuilt. SwiftUI observes this directly, so the UI neither polls nor blocks
+// on the store's queue.
+@Observable
+@MainActor
+final class UsageState {
+    static let shared = UsageState()
+    private init() {}
+
+    private(set) var ready = false
+    private(set) var five: Double?
+    private(set) var seven: Double?
+
+    fileprivate func apply(five: Double?, seven: Double?) {
+        ready = true
+        self.five = five
+        self.seven = seven
+    }
+}
+
 // Reads Claude Code's usage-cache.json, accumulates history, and publishes both usage and
 // history into the shared App Group container for the widget to read directly.
 // (Previously this hosted a loopback HTTP server; App Group replaces that entirely.)
@@ -26,9 +46,6 @@ final class UsageServer {
     private let queue = DispatchQueue(label: "usage-store", qos: .utility)
     private var cacheSource: DispatchSourceFileSystemObject?
     private var pendingReload: DispatchWorkItem?
-    private var _ready = false
-    private var _currentFive: Double?
-    private var _currentSeven: Double?
     // #E1: reset time of the window we last notified for, so each window alerts at most once
     private var notifiedFiveWindow: Double?
     private var notifiedSevenWindow: Double?
@@ -41,11 +58,6 @@ final class UsageServer {
         // `history` is queue-confined state and init runs on the main thread, so load
         // it on the queue (also keeps file I/O off the main thread during app launch).
         queue.async { [weak self] in self?.loadHistory() }
-    }
-
-    // #6: Thread-safe read — safe to call from any thread (including MainActor).
-    var snapshot: (ready: Bool, five: Double?, seven: Double?) {
-        queue.sync { (_ready, _currentFive, _currentSeven) }
     }
 
     // MARK: - Start
@@ -131,7 +143,14 @@ final class UsageServer {
 
         func normalize(_ rl: UsageCacheFile.RateLimit?) -> [String: Any]? {
             guard let rl, let used = rl.usedPercentage else { return nil }
-            if let resetsAt = rl.resetsAt, Date(timeIntervalSince1970: resetsAt) < Date() { return nil }
+            // A reset time in the past means the window rolled over while nothing was
+            // hitting the API (the Stop hook only refreshes the cache when Claude Code
+            // runs), so actual usage is 0 — report that rather than "--", which reads as
+            // "unknown". The new window's reset time isn't known until the next refresh,
+            // so leave resetAt out instead of guessing.
+            if let resetsAt = rl.resetsAt, Date(timeIntervalSince1970: resetsAt) < Date() {
+                return ["used": 0.0]
+            }
             var out: [String: Any] = ["used": used]
             if let resetsAt = rl.resetsAt { out["resetAt"] = resetsAt * 1000 }
             return out
@@ -139,9 +158,9 @@ final class UsageServer {
 
         let five  = normalize(rateLimits.fiveHour)
         let seven = normalize(rateLimits.sevenDay)
-        _currentFive  = five?["used"]  as? Double
-        _currentSeven = seven?["used"] as? Double
-        _ready = true
+        let currentFive  = five?["used"]  as? Double
+        let currentSeven = seven?["used"] as? Double
+        Task { @MainActor in UsageState.shared.apply(five: currentFive, seven: currentSeven) }
 
         let claude: [String: Any] = [
             "fetchedAt": cache.fetchedAt ?? NSNull(),
@@ -149,11 +168,11 @@ final class UsageServer {
             "seven": seven ?? NSNull()
         ]
         publishUsage(["claude": claude])
-        appendHistory(five: _currentFive, seven: _currentSeven,
+        appendHistory(five: currentFive, seven: currentSeven,
                       fiveResetAt: five?["resetAt"] as? Double,
                       sevenResetAt: seven?["resetAt"] as? Double)
-        checkThresholds(five: _currentFive, fiveResetAt: five?["resetAt"] as? Double,
-                        seven: _currentSeven, sevenResetAt: seven?["resetAt"] as? Double)
+        checkThresholds(five: currentFive, fiveResetAt: five?["resetAt"] as? Double,
+                        seven: currentSeven, sevenResetAt: seven?["resetAt"] as? Double)
         // Flush history alongside usage.json so the widget's chart stays in sync with the
         // live number (cache updates are ~10 min apart, so writing every time is cheap).
         saveHistory()

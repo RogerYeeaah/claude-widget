@@ -223,19 +223,13 @@ struct MenuContent: View {
 struct ContentView: View {
     let updater: Updater
     @State private var isLoginItem = SMAppService.mainApp.status == .enabled
-    @State private var dataReady = false
-    @State private var currentFive: Double?
-    @State private var currentSeven: Double?
     @State private var showMouseLab = false
 
-    private func barColor(_ pct: Double) -> Color { Theme.usageColor(pct, fallback: .secondary) }
+    // #6: UsageServer pushes into this on every cache rebuild — no polling, and no
+    // queue.sync from the main thread.
+    private var usage: UsageState { UsageState.shared }
 
-    private func refreshSnapshot() {
-        let snap = UsageServer.shared.snapshot  // #6: thread-safe read via queue.sync
-        dataReady    = snap.ready
-        currentFive  = snap.five
-        currentSeven = snap.seven
-    }
+    private func barColor(_ pct: Double) -> Color { Theme.usageColor(pct, fallback: .secondary) }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -245,19 +239,19 @@ struct ContentView: View {
             Text("Claude 用量 Widget")
                 .font(.headline)
             HStack(spacing: 6) {
-                Circle().fill(dataReady ? Color.green : Color.orange).frame(width: 8, height: 8)
-                Text(dataReady ? "用量資料已同步" : "等待 Claude Code 用量資料…")
+                Circle().fill(usage.ready ? Color.green : Color.orange).frame(width: 8, height: 8)
+                Text(usage.ready ? "用量資料已同步" : "等待 Claude Code 用量資料…")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            if currentFive != nil || currentSeven != nil {
+            if usage.five != nil || usage.seven != nil {
                 HStack(spacing: 16) {
-                    if let f = currentFive {
+                    if let f = usage.five {
                         Label("\(Int(f.rounded()))%", systemImage: "clock")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(barColor(f))
                     }
-                    if let s = currentSeven {
+                    if let s = usage.seven {
                         Label("\(Int(s.rounded()))%", systemImage: "calendar")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(barColor(s))
@@ -302,19 +296,11 @@ struct ContentView: View {
         .padding(32)
         .frame(width: 320)
         .onAppear {
-            refreshSnapshot()
             updater.check()  // #21b: Check for updates whenever window opens
             MouseLabView.initializeOnStartup()
         }
         .onDisappear {
             NSApp.setActivationPolicy(.accessory)
-        }
-        // #13: .task cancels automatically when view disappears — no leaked timer
-        .task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
-                refreshSnapshot()
-            }
         }
     }
 }
