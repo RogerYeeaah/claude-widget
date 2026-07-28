@@ -121,10 +121,12 @@ struct ClaudeProvider: TimelineProvider {
             let usage = await UsageData.fetch()
             let entry = ClaudeEntry(date: Date(), usage: usage)
             // #19: This .after() policy is only a fallback — the app pushes reloads via
-            // reloadAllTimelines() when usage-cache.json changes. Keep it well within the
-            // WidgetKit daily reload budget (~40-70/day) so the system doesn't throttle us;
-            // offline is a bit tighter to recover quickly once the server is back.
-            let minutes = usage.isOffline ? 5 : 15
+            // reloadAllTimelines() whenever usage-cache.json changes, and the cache itself is
+            // throttled to one refresh per 10 min, so polling faster than the push just burns
+            // reloads on data that cannot have changed. 30 min ≈ 48/day keeps us inside the
+            // WidgetKit daily budget (~40-70/day). Offline (app not running) nothing can change
+            // until the app launches and pushes, so 15 min is only a safety net for a missed push.
+            let minutes = usage.isOffline ? 15 : 30
             let next = Calendar.current.date(byAdding: .minute, value: minutes, to: Date())!
             completion(Timeline(entries: [entry], policy: .after(next)))
         }
