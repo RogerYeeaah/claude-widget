@@ -99,12 +99,23 @@ final class Updater {
         // #10c: Escape single quotes to prevent shell injection, use unique tmp filename
         let safePath = repo.replacingOccurrences(of: "'", with: "'\\''")
         let tmpFile = NSTemporaryDirectory() + "claude-widget-update-\(arc4random()).sh"
-        // Per-user temp path (not a fixed name in world-writable /tmp) avoids a symlink
-        // pre-placed by another local user redirecting our log writes.
-        let logFile = NSTemporaryDirectory() + "claude-widget-update-\(arc4random()).log"
+        // Fixed log name: NSTemporaryDirectory() is the per-user (drwx------) temp dir, so
+        // there is no world-writable-symlink concern to randomise away, and a stable path
+        // means a failed update leaves a log you can actually find instead of one of N
+        // random files. Each update overwrites the last.
+        let logFile = NSTemporaryDirectory() + "claude-widget-update.log"
         let script = """
         #!/bin/bash
-        until ! pgrep -xq ClaudeWidget; do sleep 0.3; done
+        # Delete this script on the way out, however it exits — otherwise every update
+        # leaves another copy behind in the temp dir. The open fd keeps it readable.
+        trap 'rm -f "$0"' EXIT
+        # Wait for the old app to go away, but never forever: `until ! pgrep` spins at
+        # 0.3 s intervals until reboot if terminate is ever blocked, and the user sees
+        # nothing at all. After 30 s press on anyway — deploy.sh pkills it regardless.
+        for _ in $(seq 100); do
+          pgrep -xq ClaudeWidget || break
+          sleep 0.3
+        done
         cd '\(safePath)' && git pull && ./deploy.sh
         """
         try? script.write(toFile: tmpFile, atomically: true, encoding: .utf8)
