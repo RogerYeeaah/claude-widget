@@ -84,6 +84,7 @@ class MouseLabManager {
     private var localHotkeyMonitor: Any? = nil
     private var globalHotkeyMonitor: Any? = nil
     private var lastMouseMoveTime: TimeInterval? = nil
+    private var ctrlClickReclassified = false   // 追蹤「Control+左鍵被系統判為右鍵」的 down/up 配對
     private var playbackTask: Task<Void, Never>? = nil
     
     init() {
@@ -188,6 +189,7 @@ class MouseLabManager {
         status = .recording
         startTime = Date()
         lastMouseMoveTime = nil
+        ctrlClickReclassified = false
         addLog("開始錄製鍵盤與滑鼠事件...")
         
         let eventMask: NSEvent.EventTypeMask = [
@@ -260,18 +262,39 @@ class MouseLabManager {
             type = "leftMouseDown"
             location = NSEvent.mouseLocation
             buttonNumber = 0
+            modifierFlags = UInt64(event.modifierFlags.rawValue)
         case .leftMouseUp:
             type = "leftMouseUp"
             location = NSEvent.mouseLocation
             buttonNumber = 0
+            modifierFlags = UInt64(event.modifierFlags.rawValue)
         case .rightMouseDown:
-            type = "rightMouseDown"
+            // macOS 會把「按住 Control 的左鍵」當成 rightMouseDown 送出。
+            // 偵測到 Control 就還原成左鍵，避免錄到誤觸的右鍵。
             location = NSEvent.mouseLocation
-            buttonNumber = 1
+            modifierFlags = UInt64(event.modifierFlags.rawValue)
+            if event.modifierFlags.contains(.control) {
+                type = "leftMouseDown"
+                buttonNumber = 0
+                ctrlClickReclassified = true
+                addLog("偵測到 Control+左鍵（系統判為右鍵），已還原為 leftMouseDown")
+            } else {
+                type = "rightMouseDown"
+                buttonNumber = 1
+            }
         case .rightMouseUp:
-            type = "rightMouseUp"
+            // 與 down 配對：若該次按下已被還原為左鍵，放開也一併還原
+            // （放開時 Control 可能已鬆開，故用旗標判斷）
             location = NSEvent.mouseLocation
-            buttonNumber = 1
+            modifierFlags = UInt64(event.modifierFlags.rawValue)
+            if ctrlClickReclassified || event.modifierFlags.contains(.control) {
+                type = "leftMouseUp"
+                buttonNumber = 0
+                ctrlClickReclassified = false
+            } else {
+                type = "rightMouseUp"
+                buttonNumber = 1
+            }
         case .mouseMoved, .leftMouseDragged, .rightMouseDragged:
             type = "mouseMove"
             location = NSEvent.mouseLocation
