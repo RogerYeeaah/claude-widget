@@ -38,9 +38,15 @@ if ! xcodebuild -scheme ClaudeWidget -configuration Release -quiet 2>/dev/null; 
 fi
 
 # 4. Find built app
-DERIVED=$(find ~/Library/Developer/Xcode/DerivedData -name "ClaudeWidget.app" -path "*/Release/*" 2>/dev/null | head -1)
-if [ -z "$DERIVED" ]; then
-  echo "Error: Release build not found."
+# Ask xcodebuild where it put the product instead of searching DerivedData. The DerivedData
+# directory name is keyed on the project's absolute path, so moving or renaming the repo
+# leaves a stale sibling directory behind — a `find | head -1` would then silently install
+# the previous build with no error at all.
+BUILT_DIR=$(xcodebuild -scheme ClaudeWidget -configuration Release -showBuildSettings 2>/dev/null \
+  | awk -F' = ' '/^[[:space:]]+BUILT_PRODUCTS_DIR = /{print $2; exit}')
+DERIVED="$BUILT_DIR/ClaudeWidget.app"
+if [ -z "$BUILT_DIR" ] || [ ! -d "$DERIVED" ]; then
+  echo "Error: Release build not found at ${DERIVED:-<unknown>}."
   exit 1
 fi
 
@@ -66,7 +72,7 @@ chmod +x "$SCRIPT_DST"
 
 # Merge Stop hook into ~/.claude/settings.json without clobbering existing config
 python3 - <<'PYEOF'
-import json, os, sys
+import json, os, shutil, sys, tempfile
 
 settings_path = os.path.expanduser("~/.claude/settings.json")
 hook_cmd = "bash ~/.claude/refresh-usage-cache.sh"
@@ -92,7 +98,14 @@ if already:
 
 stop_hooks.append({"hooks": [{"type": "command", "command": hook_cmd}]})
 
-with open(settings_path, "w") as f:
+# This is the user's global Claude Code config, not our own data — never truncate it in
+# place. open(path, "w") empties the file before writing, so an interruption there would
+# take out every hook, permission and env var they have. Back up, then swap in atomically.
+if os.path.exists(settings_path):
+    shutil.copy2(settings_path, settings_path + ".bak")
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(settings_path))
+with os.fdopen(fd, "w") as f:
     json.dump(settings, f, indent=2)
-print("  Hook registered in ~/.claude/settings.json")
+os.replace(tmp, settings_path)
+print("  Hook registered in ~/.claude/settings.json (backup: settings.json.bak)")
 PYEOF
