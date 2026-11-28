@@ -83,6 +83,8 @@ class MouseLabManager {
     private var globalMonitor: Any? = nil
     private var localHotkeyMonitor: Any? = nil
     private var globalHotkeyMonitor: Any? = nil
+    private var localInterruptMonitor: Any? = nil
+    private var globalInterruptMonitor: Any? = nil
     private var lastMouseMoveTime: TimeInterval? = nil
     private var ctrlClickReclassified = false   // 追蹤「Control+左鍵被系統判為右鍵」的 down/up 配對
     private var playbackTask: Task<Void, Never>? = nil
@@ -391,7 +393,7 @@ class MouseLabManager {
             let x = start.x + (end.x - start.x) * CGFloat(easeT)
             let y = start.y + (end.y - start.y) * CGFloat(easeT)
             
-            let source = CGEventSource(stateID: .combinedSessionState)
+            let source = Self.makePlaybackSource()
             let targetLoc = CGPoint(x: x, y: screenHeight - y)
             let moveEvt = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: targetLoc, mouseButton: .left)
             moveEvt?.post(tap: .cgSessionEventTap)
@@ -402,11 +404,50 @@ class MouseLabManager {
     
     // MARK: - Playback Control
     
+    // 播放送出的事件都帶這個 userData，用來和真人操作（含遠端桌面）區分
+    private static let playbackTag: Int64 = 0x4D4C4142  // "MLAB"
+
+    private static func makePlaybackSource() -> CGEventSource? {
+        let source = CGEventSource(stateID: .combinedSessionState)
+        source?.userData = playbackTag
+        return source
+    }
+
+    // 播放中偵測到不是播放送出的點擊或按鍵就停止（滑鼠被播放佔住時無法點停止鈕；不看移動，避免碰到滑鼠就停）
+    private func addPlaybackInterruptMonitors() {
+        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+        let handler: (NSEvent) -> Void = { [weak self] event in
+            guard let self = self, self.status.isPlaying else { return }
+            if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == Self.playbackTag { return }
+            // 快捷鍵交給 handleGlobalKeyDown，否則 F9 會在這裡停止後又被它重新開始
+            if event.type == .keyDown && Self.hotkey(for: event) != nil { return }
+            self.addLog("偵測到使用者操作，停止播放。")
+            self.stopPlayback()
+        }
+        globalInterruptMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: handler)
+        localInterruptMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { event in
+            handler(event)
+            return event
+        }
+    }
+
+    private func removePlaybackInterruptMonitors() {
+        if let global = globalInterruptMonitor {
+            NSEvent.removeMonitor(global)
+            globalInterruptMonitor = nil
+        }
+        if let local = localInterruptMonitor {
+            NSEvent.removeMonitor(local)
+            localInterruptMonitor = nil
+        }
+    }
+
     func startPlayback() {
         guard status == .idle, !recordedEvents.isEmpty else { return }
         status = .playing
         addLog("啟動播放還原...")
-        
+        addPlaybackInterruptMonitors()
+
         playbackTask = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self = self else { return }
             
@@ -473,6 +514,7 @@ class MouseLabManager {
             } while self.loopPlayback && !Task.isCancelled
             
             await MainActor.run {
+                self.removePlaybackInterruptMonitors()
                 self.status = .idle
                 self.addLog("播放結束。")
             }
@@ -483,12 +525,13 @@ class MouseLabManager {
         guard status.isPlaying else { return }
         playbackTask?.cancel()
         playbackTask = nil
+        removePlaybackInterruptMonitors()
         status = .idle
         addLog("播放已手動停止。")
     }
     
     private func replayEvent(_ event: RecordedEvent) async {
-        let source = CGEventSource(stateID: .combinedSessionState)
+        let source = Self.makePlaybackSource()
         let screenHeight = NSScreen.screens.first?.frame.size.height ?? 1080
         
         var targetLoc: CGPoint? = nil
@@ -732,7 +775,7 @@ struct MouseLabView: View {
                             Text("全域快捷鍵提示：")
                                 .font(.caption)
                                 .bold()
-                            Text("錄製/暫停：⌃⌥R (Control + Option + R)  |  播放還原/暫停：F9（Mac 內建鍵盤需按 fn + F9）")
+                            Text("錄製/暫停：⌃⌥R (Control + Option + R)  |  播放還原/暫停：F9（Mac 內建鍵盤需按 fn + F9）；播放中點一下滑鼠或按任意鍵也會停止")
                                 .font(.system(size: 10))
                                 .foregroundStyle(.secondary)
                         }
