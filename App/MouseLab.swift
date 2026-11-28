@@ -142,17 +142,24 @@ class MouseLabManager {
         }
     }
     
+    // 全域快捷鍵：⌃⌥R 錄製開始/停止、F9 播放開始/停止（F9 不可搭配 ⌃⌥⌘⇧；fn 可按可不按）
+    private enum Hotkey { case record, playback }
+
+    private static func hotkey(for event: NSEvent) -> Hotkey? {
+        let modifiers = event.modifierFlags.intersection([.control, .option, .command, .shift])
+        if modifiers == [.control, .option], event.charactersIgnoringModifiers?.lowercased() == "r" {
+            return .record
+        }
+        if modifiers.isEmpty, event.keyCode == 101 {  // kVK_F9
+            return .playback
+        }
+        return nil
+    }
+
     private func handleGlobalKeyDown(_ event: NSEvent) -> Bool {
-        let modifiers = event.modifierFlags
-        let hasControl = modifiers.contains(.control)
-        let hasOption = modifiers.contains(.option)
-        let hasCommand = modifiers.contains(.command)
-        let hasShift = modifiers.contains(.shift)
-        
-        guard hasControl && hasOption && !hasCommand && !hasShift else { return false }
-        guard let char = event.charactersIgnoringModifiers?.lowercased() else { return false }
-        
-        if char == "r" {
+        guard let hotkey = Self.hotkey(for: event) else { return false }
+
+        if hotkey == .record {
             DispatchQueue.main.async {
                 if self.status == .recording {
                     self.stopRecording()
@@ -161,7 +168,7 @@ class MouseLabManager {
                 }
             }
             return true
-        } else if char == "p" {
+        } else {
             DispatchQueue.main.async {
                 if self.status.isPlaying {
                     self.stopPlayback()
@@ -171,7 +178,6 @@ class MouseLabManager {
             }
             return true
         }
-        return false
     }
     
     private static let timeFormatter: DateFormatter = {
@@ -234,18 +240,8 @@ class MouseLabManager {
     
     private func recordEvent(_ event: NSEvent) {
         // Prevent recording the global hotkeys themselves
-        if event.type == .keyDown || event.type == .keyUp {
-            let modifiers = event.modifierFlags
-            let hasControl = modifiers.contains(.control)
-            let hasOption = modifiers.contains(.option)
-            let hasCommand = modifiers.contains(.command)
-            let hasShift = modifiers.contains(.shift)
-            
-            if hasControl && hasOption && !hasCommand && !hasShift {
-                if let char = event.charactersIgnoringModifiers?.lowercased(), char == "r" || char == "p" {
-                    return
-                }
-            }
+        if (event.type == .keyDown || event.type == .keyUp) && Self.hotkey(for: event) != nil {
+            return
         }
         
         let elapsed = Date().timeIntervalSince(startTime)
@@ -736,7 +732,7 @@ struct MouseLabView: View {
                             Text("全域快捷鍵提示：")
                                 .font(.caption)
                                 .bold()
-                            Text("錄製/暫停：⌃⌥R (Control + Option + R)  |  播放還原/暫停：⌃⌥P (Control + Option + P)")
+                            Text("錄製/暫停：⌃⌥R (Control + Option + R)  |  播放還原/暫停：F9（Mac 內建鍵盤需按 fn + F9）")
                                 .font(.system(size: 10))
                                 .foregroundStyle(.secondary)
                         }
